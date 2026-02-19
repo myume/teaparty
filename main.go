@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"codeberg.org/yum/teaparty/internal/credentials"
+	"codeberg.org/yum/teaparty/internal/github"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -16,8 +17,9 @@ const (
 )
 
 type model struct {
-	creds credentials.Model
-	phase Phase
+	creds  credentials.Model
+	github github.Model
+	phase  Phase
 }
 
 func (m model) Init() tea.Cmd {
@@ -41,7 +43,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.creds = newCreds.(credentials.Model)
 		if m.creds.MissingCred == "" {
 			m.phase = FetchGithubRepos
+			m.github.SetCreds(&m.creds.Cred)
+			cmd = m.github.Init()
 		}
+	case FetchGithubRepos:
+		newGh, newCmd := m.github.Update(msg)
+		m.github = newGh.(github.Model)
+		cmd = newCmd
 	}
 
 	return m, cmd
@@ -51,15 +59,19 @@ func (m model) View() string {
 	switch m.phase {
 	case CredentialsPhase:
 		return m.creds.View()
+	case FetchGithubRepos:
+		return m.github.View()
 	}
 	return ""
 }
 
 func initModel() model {
 	creds := credentials.LoadCreds()
+	gh := github.InitModel()
 	return model{
-		creds: creds,
-		phase: CredentialsPhase,
+		creds:  creds,
+		github: gh,
+		phase:  CredentialsPhase,
 	}
 }
 
