@@ -4,19 +4,24 @@ import (
 	"fmt"
 	"os"
 
+	"codeberg.org/yum/teaparty/internal/credentials"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-type credientals struct {
-	githubToken string
-}
+type Phase string
+
+const (
+	CredentialsPhase Phase = "CREDENTIALS"
+	FetchGithubRepos Phase = "GITHUB_REPOS"
+)
 
 type model struct {
-	creds *credientals
+	creds credentials.Model
+	phase Phase
 }
 
 func (m model) Init() tea.Cmd {
-	return nil
+	return m.creds.Init()
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -27,23 +32,39 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		}
 	}
-	return m, nil
+
+	var cmd tea.Cmd
+	switch m.phase {
+	case CredentialsPhase:
+		newCreds, newCmd := m.creds.Update(msg)
+		cmd = newCmd
+		m.creds = newCreds.(credentials.Model)
+		if m.creds.MissingCred == "" {
+			m.phase = FetchGithubRepos
+		}
+	}
+
+	return m, cmd
 }
 
 func (m model) View() string {
-	return "Hello World"
+	switch m.phase {
+	case CredentialsPhase:
+		return m.creds.View()
+	}
+	return ""
 }
 
-func loadCreds() credientals {
-	return credientals{}
+func initModel() model {
+	creds := credentials.LoadCreds()
+	return model{
+		creds: creds,
+		phase: CredentialsPhase,
+	}
 }
 
 func main() {
-	creds := loadCreds()
-	fmt.Printf("%s", creds.githubToken)
-	m := model{
-		creds: &creds,
-	}
+	m := initModel()
 	p := tea.NewProgram(m)
 	if _, err := p.Run(); err != nil {
 		fmt.Printf("Failed to migrate repos: %v", err)
