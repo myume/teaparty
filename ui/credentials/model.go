@@ -11,11 +11,15 @@ import (
 type cred string
 
 const (
-	GithubToken cred = "Github Token"
+	GithubToken  cred = "Github Token"
+	ForgejoToken cred = "Forgejo Token"
+	ForgejoUrl   cred = "Forgejo Url"
 )
 
 type Credentials struct {
-	GithubToken string
+	GithubToken  string
+	ForgejoToken string
+	ForgejoUrl   string
 }
 
 type Model struct {
@@ -32,7 +36,9 @@ func LoadCreds() Model {
 	ti.Focus()
 
 	creds := Credentials{
-		GithubToken: os.Getenv("GITHUB_TOKEN"),
+		GithubToken:  os.Getenv("GITHUB_TOKEN"),
+		ForgejoToken: os.Getenv("FORGEJO_TOKEN"),
+		ForgejoUrl:   os.Getenv("FORGEJO_URL"),
 	}
 
 	model := Model{
@@ -40,17 +46,24 @@ func LoadCreds() Model {
 		textInput: ti,
 	}
 
-	model.MissingCred = model.nextMissing()
+	model.nextMissing()
 
 	return model
 }
 
-func (m Model) nextMissing() cred {
+func (m *Model) nextMissing() {
 	if m.Cred.GithubToken == "" {
-		return GithubToken
+		m.textInput.EchoMode = textinput.EchoNone
+		m.MissingCred = GithubToken
+	} else if m.Cred.ForgejoToken == "" {
+		m.textInput.EchoMode = textinput.EchoNone
+		m.MissingCred = ForgejoToken
+	} else if m.Cred.ForgejoUrl == "" {
+		m.textInput.EchoMode = textinput.EchoNormal
+		m.MissingCred = ForgejoUrl
+	} else {
+		m.MissingCred = ""
 	}
-
-	return ""
 }
 
 // Sets the missing credential
@@ -58,6 +71,10 @@ func (m *Model) setMissing(val string) {
 	switch m.MissingCred {
 	case GithubToken:
 		m.Cred.GithubToken = val
+	case ForgejoToken:
+		m.Cred.ForgejoToken = val
+	case ForgejoUrl:
+		m.Cred.ForgejoUrl = val
 	}
 }
 
@@ -72,7 +89,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "enter":
 			m.setMissing(m.textInput.Value())
-			m.MissingCred = m.nextMissing()
+			m.nextMissing()
 		default:
 			m.textInput, cmd = m.textInput.Update(msg)
 		}

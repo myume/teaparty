@@ -39,11 +39,21 @@ func (r Repository) Title() string {
 func (r Repository) Description() string { return r.Desc }
 
 type Model struct {
-	Creds        *credentials.Credentials
+	creds        *credentials.Credentials
 	loading      bool
 	spinner      spinner.Model
 	list         list.Model
 	includeForks bool
+}
+
+func (m Model) Repos() []Repository {
+	repos := make([]Repository, 0, len(m.list.Items()))
+	for _, repo := range m.list.Items() {
+		if repo.(Repository).selected {
+			repos = append(repos, repo.(Repository))
+		}
+	}
+	return repos
 }
 
 func (m Model) CountSelected() int {
@@ -57,7 +67,7 @@ func (m Model) CountSelected() int {
 }
 
 func (m *Model) SetCreds(creds *credentials.Credentials) {
-	m.Creds = creds
+	m.creds = creds
 }
 
 func (m Model) Init() tea.Cmd {
@@ -77,7 +87,7 @@ func (m Model) Init() tea.Cmd {
 				log.Fatal(err)
 			}
 			req.Header.Add("Accept", "application/vnd.github+json")
-			req.Header.Add("Authorization", "Bearer "+m.Creds.GithubToken)
+			req.Header.Add("Authorization", "Bearer "+m.creds.GithubToken)
 			req.Header.Add("X-GitHub-Api-Version", "2022-11-28")
 
 			res, sendErr := client.Do(req)

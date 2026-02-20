@@ -7,13 +7,15 @@ import (
 	"codeberg.org/yum/teaparty/ui"
 	"codeberg.org/yum/teaparty/ui/credentials"
 	"codeberg.org/yum/teaparty/ui/github"
+	"codeberg.org/yum/teaparty/ui/migrate"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
 type model struct {
-	creds  credentials.Model
-	github github.Model
-	phase  ui.Phase
+	creds    credentials.Model
+	github   github.Model
+	migrator migrate.Model
+	phase    ui.Phase
 }
 
 func (m model) Init() tea.Cmd {
@@ -40,6 +42,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.creds.MissingCred == "" {
 			m.phase = ui.GithubRepos
 			m.github.SetCreds(&m.creds.Cred)
+			m.migrator.SetCreds(&m.creds.Cred)
 			cmd = m.github.Init()
 		}
 	case ui.GithubRepos:
@@ -52,10 +55,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			switch msg.String() {
 			case "y", "enter":
 				m.phase = ui.Migrate
+				m.migrator.SetRepos(m.github.Repos())
+				cmd = m.migrator.Init()
 			case "n":
 				m.phase = ui.GithubRepos
 			}
 		}
+	case ui.Migrate:
+		newMigrate, newCmd := m.migrator.Update(msg)
+		m.migrator = newMigrate.(migrate.Model)
+		cmd = newCmd
 	}
 
 	return m, cmd
@@ -70,6 +79,8 @@ func (m model) View() string {
 	case ui.ConfirmRepos:
 		return "Are you sure you want to migrate " +
 			fmt.Sprint(m.github.CountSelected()) + " repos? (y/n)"
+	case ui.Migrate:
+		return m.migrator.View()
 	}
 	return ""
 }
@@ -77,10 +88,12 @@ func (m model) View() string {
 func initModel() model {
 	creds := credentials.LoadCreds()
 	gh := github.InitModel()
+	m := migrate.InitModel()
 	return model{
-		creds:  creds,
-		github: gh,
-		phase:  ui.CredentialsPhase,
+		creds:    creds,
+		github:   gh,
+		phase:    ui.CredentialsPhase,
+		migrator: m,
 	}
 }
 
