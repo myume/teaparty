@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 
+	"codeberg.org/yum/teaparty/ui"
 	"codeberg.org/yum/teaparty/ui/credentials"
 	"codeberg.org/yum/teaparty/ui/github"
 	"github.com/charmbracelet/bubbles/progress"
@@ -15,13 +16,16 @@ import (
 )
 
 var (
-	x         = lipgloss.NewStyle().Foreground(lipgloss.Color("#e78284")).SetString(" ")
-	checkMark = lipgloss.NewStyle().Foreground(lipgloss.Color("42")).SetString(" ")
+	failedMark = lipgloss.NewStyle().Foreground(lipgloss.Color("#e78284")).SetString(" ")
+	checkMark  = lipgloss.NewStyle().Foreground(lipgloss.Color("42")).SetString(" ")
 )
 
 type migrationComplete string
 
-type failedMigration string
+type failedMigration struct {
+	name   string
+	reason string
+}
 
 type failedResponse struct {
 	Message string `json:"message"`
@@ -70,7 +74,7 @@ func (m Model) Migrate() tea.Msg {
 		bytes.NewBuffer(data),
 	)
 	if err != nil {
-		return failedMigration(currRepo.Name + " - " + err.Error())
+		return failedMigration{name: currRepo.Name, reason: err.Error()}
 	}
 	req.Header.Add("Authorization", "token "+m.creds.ForgejoToken)
 	req.Header.Add("Accept", "application/json")
@@ -78,7 +82,7 @@ func (m Model) Migrate() tea.Msg {
 	client := &http.Client{}
 	res, resErr := client.Do(req)
 	if resErr != nil {
-		return failedMigration(currRepo.Name + " - " + resErr.Error())
+		return failedMigration{name: currRepo.Name, reason: resErr.Error()}
 	}
 	defer res.Body.Close()
 
@@ -88,7 +92,7 @@ func (m Model) Migrate() tea.Msg {
 		if err != nil {
 			log.Fatal("failed to unmarshal response")
 		}
-		return failedMigration(currRepo.Name + " - " + fail.Message)
+		return failedMigration{name: currRepo.Name, reason: fail.Message}
 	}
 
 	return migrationComplete(currRepo.Name)
@@ -103,22 +107,24 @@ func (m Model) View() string {
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.progress.Width = msg.Width - 10
 		return m, nil
 
-	case failedMigration:
+	case migrationComplete, failedMigration:
 		m.index++
-		cmd := tea.Printf("%s %s", x, msg)
-		return m, cmd
+		percentage := float64(m.index) / float64(len(m.repos))
+		cmd :=
+			m.progress.SetPercent(percentage)
 
-	case migrationComplete:
-		m.index++
-		cmd := tea.Sequence(
-			tea.Printf("%s %s", checkMark, msg),
-			m.progress.SetPercent(float64(m.index)/float64(len(m.repos))),
-		)
+		if value, ok := msg.(failedMigration); ok {
+			cmd = tea.Sequence(tea.Printf("%s %s - %s", failedMark, value.name, value.reason), cmd)
+		} else {
+			cmd = tea.Sequence(tea.Printf("%s %s", checkMark, msg), cmd)
+		}
+
 		if m.index < len(m.repos) {
 			cmd = tea.Sequence(cmd, m.Migrate)
 		}
