@@ -29,26 +29,37 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "ctrl+c", "q":
 			return m, tea.Quit
 		}
+	case tea.WindowSizeMsg:
+		cd, cdCmd := m.creds.Update(msg)
+		gh, ghCmd := m.github.Update(msg)
+		mg, mgCmd := m.migrator.Update(msg)
+
+		m.creds = cd.(credentials.Model)
+		m.github = gh.(github.Model)
+		m.migrator = mg.(migrate.Model)
+
+		return m, tea.Batch(ghCmd, mgCmd, cdCmd)
 	case ui.Phase:
 		m.phase = msg
 	}
 
-	var cmd tea.Cmd
 	switch m.phase {
 	case ui.CredentialsPhase:
 		newCreds, newCmd := m.creds.Update(msg)
-		cmd = newCmd
+		cmd := newCmd
 		m.creds = newCreds.(credentials.Model)
 		if m.creds.MissingCred == "" {
 			m.phase = ui.GithubRepos
 			m.github.SetCreds(&m.creds.Cred)
 			m.migrator.SetCreds(&m.creds.Cred)
-			cmd = m.github.Init()
+			cmd = tea.Sequence(cmd, m.github.Init())
 		}
+		return m, cmd
 	case ui.GithubRepos:
 		newGh, newCmd := m.github.Update(msg)
 		m.github = newGh.(github.Model)
-		cmd = newCmd
+		cmd := newCmd
+		return m, cmd
 	case ui.ConfirmRepos:
 		switch msg := msg.(type) {
 		case tea.KeyMsg:
@@ -56,18 +67,21 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "y", "enter":
 				m.phase = ui.Migrate
 				m.migrator.SetRepos(m.github.Repos())
-				cmd = m.migrator.Init()
+				cmd := m.migrator.Init()
+				return m, cmd
 			case "n":
 				m.phase = ui.GithubRepos
 			}
 		}
+		return m, nil
 	case ui.Migrate:
 		newMigrate, newCmd := m.migrator.Update(msg)
 		m.migrator = newMigrate.(migrate.Model)
-		cmd = newCmd
+		cmd := newCmd
+		return m, cmd
 	}
 
-	return m, cmd
+	return m, nil
 }
 
 func (m model) View() string {

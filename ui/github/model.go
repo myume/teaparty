@@ -177,6 +177,7 @@ func InitModel() Model {
 	s.Spinner = spinner.Points
 
 	l := list.New([]list.Item{}, list.NewDefaultDelegate(), 0, 0)
+	l.SetShowStatusBar(false)
 	return Model{
 		loading: true,
 		spinner: s,
