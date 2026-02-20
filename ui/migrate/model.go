@@ -37,6 +37,7 @@ type migrateOptions struct {
 	Mirror    bool   `json:"mirror"`
 	CloneAddr string `json:"clone_addr"`
 	RepoName  string `json:"repo_name"`
+	Private   bool   `json:"private"`
 }
 
 type Model struct {
@@ -63,6 +64,7 @@ func (m Model) Migrate() tea.Msg {
 		Mirror:    true,
 		RepoName:  currRepo.Name,
 		CloneAddr: currRepo.CloneUrl,
+		Private:   currRepo.Private,
 	}
 	data, marshalErr := json.Marshal(options)
 	if marshalErr != nil {

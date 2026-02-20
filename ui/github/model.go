@@ -53,6 +53,7 @@ type Repository struct {
 	CloneUrl  string `json:"clone_url"`
 	MirrorUrl string `json:"mirror_url"`
 	Fork      bool   `json:"fork"`
+	Private   bool   `json:"private"`
 	selected  bool
 }
 
