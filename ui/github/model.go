@@ -6,7 +6,8 @@ import (
 	"log"
 	"net/http"
 
-	"codeberg.org/yum/teaparty/internal/credentials"
+	"codeberg.org/yum/teaparty/ui"
+	"codeberg.org/yum/teaparty/ui/credentials"
 	"github.com/charmbracelet/bubbles/list"
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
@@ -24,19 +25,35 @@ type Repository struct {
 	CloneUrl  string `json:"clone_url"`
 	MirrorUrl string `json:"mirror_url"`
 	Fork      bool   `json:"fork"`
+	selected  bool
 }
 
 func (r Repository) FilterValue() string { return r.Name }
-func (r Repository) Title() string       { return r.Name }
-func (r Repository) Description() string { return r.CloneUrl }
+func (r Repository) Title() string {
+	prefix := "○"
+	if r.selected {
+		prefix = "●"
+	}
+	return fmt.Sprintf("%s %s", prefix, r.Name)
+}
+func (r Repository) Description() string { return r.Desc }
 
 type Model struct {
 	Creds        *credentials.Credentials
 	loading      bool
-	repos        []Repository
 	spinner      spinner.Model
 	list         list.Model
 	includeForks bool
+}
+
+func (m Model) CountSelected() int {
+	i := 0
+	for _, repo := range m.list.Items() {
+		if repo.(Repository).selected {
+			i++
+		}
+	}
+	return i
 }
 
 func (m *Model) SetCreds(creds *credentials.Credentials) {
@@ -94,18 +111,37 @@ func (m Model) View() string {
 	if m.loading {
 		return fmt.Sprintf("Fetching repos %s", m.spinner.View())
 	}
+
 	return "\n" + m.list.View()
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	var cmd tea.Cmd = m.spinner.Tick
+	var cmd tea.Cmd
 	switch msg := msg.(type) {
+	case tea.KeyMsg:
+		switch msg.String() {
+		case "ctrl+a", "ctrl+r":
+			for i, item := range m.list.Items() {
+				updated := item.(Repository)
+				updated.selected = msg.String() == "ctrl+a"
+				m.list.SetItem(i, updated)
+			}
+		case " ":
+			if i, ok := m.list.SelectedItem().(Repository); ok {
+				i.selected = !i.selected
+				m.list.SetItem(m.list.Index(), i)
+			}
+		case "m":
+			cmd = func() tea.Msg {
+				return ui.Phase(ui.ConfirmRepos)
+			}
+		}
+
 	case tea.WindowSizeMsg:
 		h, v := lipgloss.NewStyle().Margin(1, 1).GetFrameSize()
 		m.list.SetSize(msg.Width-h, msg.Height-v)
 
 	case repoMsg:
-		m.repos = msg
 		listItems := make([]list.Item, 0, len(msg))
 		for _, repo := range msg {
 			if !m.includeForks && repo.Fork {
