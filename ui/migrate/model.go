@@ -7,7 +7,6 @@ import (
 	"log"
 	"net/http"
 
-	"codeberg.org/yum/teaparty/ui"
 	"codeberg.org/yum/teaparty/ui/credentials"
 	"codeberg.org/yum/teaparty/ui/github"
 	"github.com/charmbracelet/bubbles/progress"
@@ -16,8 +15,8 @@ import (
 )
 
 var (
-	failedMark = lipgloss.NewStyle().Foreground(lipgloss.Color("#e78284")).SetString(" ")
-	checkMark  = lipgloss.NewStyle().Foreground(lipgloss.Color("42")).SetString(" ")
+	failedMark = lipgloss.NewStyle().Foreground(lipgloss.Color("#e78284")).SetString(" ")
+	checkMark  = lipgloss.NewStyle().Foreground(lipgloss.Color("42")).SetString(" ")
 )
 
 type migrationComplete string
@@ -44,6 +43,7 @@ type Model struct {
 	progress progress.Model
 	repos    []github.Repository
 	index    int
+	success  int
 }
 
 func (m *Model) SetRepos(repos []github.Repository) {
@@ -115,18 +115,32 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case migrationComplete, failedMigration:
 		m.index++
-		percentage := float64(m.index) / float64(len(m.repos))
 		cmd :=
-			m.progress.SetPercent(percentage)
+			m.progress.SetPercent(float64(m.index) / float64(len(m.repos)))
 
 		if value, ok := msg.(failedMigration); ok {
 			cmd = tea.Sequence(tea.Printf("%s %s - %s", failedMark, value.name, value.reason), cmd)
 		} else {
 			cmd = tea.Sequence(tea.Printf("%s %s", checkMark, msg), cmd)
+			m.success++
 		}
 
 		if m.index < len(m.repos) {
 			cmd = tea.Sequence(cmd, m.Migrate)
+		} else {
+			var s string
+			if m.success == len(m.repos) {
+				s = fmt.Sprintf("%s %d Completed", checkMark, m.success)
+			} else {
+				s = fmt.Sprintf("%s %d Completed    %s %d Failed",
+					checkMark,
+					m.success,
+					failedMark,
+					len(m.repos)-m.success,
+				)
+			}
+			s = "\nMigrations Finished:\n" + s
+			cmd = tea.Sequence(cmd, tea.Println(s), tea.Quit)
 		}
 		return m, cmd
 	case progress.FrameMsg:
