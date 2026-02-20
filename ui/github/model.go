@@ -3,11 +3,11 @@ package github
 import (
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 
 	"codeberg.org/yum/teaparty/ui"
 	"codeberg.org/yum/teaparty/ui/credentials"
+	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/list"
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
@@ -15,6 +15,34 @@ import (
 )
 
 const GithubAPI = "https://api.github.com"
+
+type listKeyMap struct {
+	selectAll  key.Binding
+	selectNone key.Binding
+	toggle     key.Binding
+	migrate    key.Binding
+}
+
+func newListKeyMap() listKeyMap {
+	return listKeyMap{
+		selectAll: key.NewBinding(
+			key.WithKeys("ctrl+a"),
+			key.WithHelp("ctrl+a", "all"),
+		),
+		selectNone: key.NewBinding(
+			key.WithKeys("ctrl+r"),
+			key.WithHelp("ctrl+r", "none"),
+		),
+		toggle: key.NewBinding(
+			key.WithKeys(" "),
+			key.WithHelp("space", "toggle"),
+		),
+		migrate: key.NewBinding(
+			key.WithKeys("enter"),
+			key.WithHelp("enter", "migrate"),
+		),
+	}
+}
 
 type repoMsg []Repository
 
@@ -44,26 +72,27 @@ type Model struct {
 	spinner      spinner.Model
 	list         list.Model
 	includeForks bool
+	keys         listKeyMap
 }
 
 func (m Model) Repos() []Repository {
-	repos := make([]Repository, 0, len(m.list.Items()))
-	for _, repo := range m.list.Items() {
-		if repo.(Repository).selected {
-			repos = append(repos, repo.(Repository))
+	var repos []Repository
+	for _, item := range m.list.Items() {
+		if r, ok := item.(Repository); ok && r.selected {
+			repos = append(repos, r)
 		}
 	}
 	return repos
 }
 
 func (m Model) CountSelected() int {
-	i := 0
-	for _, repo := range m.list.Items() {
-		if repo.(Repository).selected {
-			i++
+	count := 0
+	for _, item := range m.list.Items() {
+		if r, ok := item.(Repository); ok && r.selected {
+			count++
 		}
 	}
-	return i
+	return count
 }
 
 func (m *Model) SetCreds(creds *credentials.Credentials) {
@@ -74,77 +103,62 @@ func (m Model) Init() tea.Cmd {
 	fetch := func() tea.Msg {
 		var repos []Repository
 		page := 1
-		per_page := 100
-
 		client := &http.Client{}
 		for {
-			req, err := http.NewRequest(
+			req, _ := http.NewRequest(
 				"GET",
-				fmt.Sprintf("%s/user/repos?page=%d&per_page=%d&sort=created&affiliation=owner", GithubAPI, page, per_page),
+				fmt.Sprintf(
+					"%s/user/repos?page=%d&per_page=100&sort=created&affiliation=owner",
+					GithubAPI,
+					page,
+				),
 				nil,
 			)
-			if err != nil {
-				log.Fatal(err)
-			}
-			req.Header.Add("Accept", "application/vnd.github+json")
 			req.Header.Add("Authorization", "Bearer "+m.creds.GithubToken)
-			req.Header.Add("X-GitHub-Api-Version", "2022-11-28")
-
-			res, sendErr := client.Do(req)
-			if sendErr != nil {
-				log.Fatal(sendErr)
+			res, err := client.Do(req)
+			if err != nil {
+				return tea.Sequence(tea.Printf("%s", err.Error()), tea.Quit)
 			}
 			defer res.Body.Close()
 
 			var pageRepos []Repository
-			err = json.NewDecoder(res.Body).Decode(&pageRepos)
-			if err != nil {
-				log.Fatal(err)
-			}
-
+			json.NewDecoder(res.Body).Decode(&pageRepos)
 			if len(pageRepos) == 0 {
 				break
 			}
-
 			repos = append(repos, pageRepos...)
 			page++
-
 		}
-
 		return repoMsg(repos)
 	}
-
 	return tea.Batch(fetch, m.spinner.Tick)
 }
 
-func (m Model) View() string {
-	if m.loading {
-		return fmt.Sprintf("Fetching repos %s", m.spinner.View())
-	}
-
-	return "\n" + m.list.View()
-}
-
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	var cmd tea.Cmd
+	var cmds []tea.Cmd
+
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
-		switch msg.String() {
-		case "ctrl+a", "ctrl+r":
+		switch {
+		case key.Matches(msg, m.keys.selectAll), key.Matches(msg, m.keys.selectNone):
+			isSelect := key.Matches(msg, m.keys.selectAll)
 			for i, item := range m.list.Items() {
-				updated := item.(Repository)
-				updated.selected = msg.String() == "ctrl+a"
-				m.list.SetItem(i, updated)
+				r := item.(Repository)
+				r.selected = isSelect
+				m.list.SetItem(i, r)
 			}
-		case " ":
+
+		case key.Matches(msg, m.keys.toggle):
 			if i, ok := m.list.SelectedItem().(Repository); ok {
 				i.selected = !i.selected
-				m.list.SetItem(m.list.Index(), i)
+				cmds = append(cmds, m.list.SetItem(m.list.Index(), i))
 			}
-		case "m":
-			cmd = func() tea.Msg {
-				return ui.Phase(ui.ConfirmRepos)
+
+		case key.Matches(msg, m.keys.migrate):
+			if m.list.FilterState() == list.Filtering || m.CountSelected() == 0 {
+				break
 			}
+			return m, func() tea.Msg { return ui.Phase(ui.ConfirmRepos) }
 		}
 
 	case tea.WindowSizeMsg:
@@ -152,35 +166,55 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.list.SetSize(msg.Width-h, msg.Height-v)
 
 	case repoMsg:
-		listItems := make([]list.Item, 0, len(msg))
-		for _, repo := range msg {
-			if !m.includeForks && repo.Fork {
+		items := make([]list.Item, 0, len(msg))
+		for _, r := range msg {
+			if !m.includeForks && r.Fork {
 				continue
 			}
-			listItems = append(listItems, repo)
+			items = append(items, r)
 		}
-
-		cmd = m.list.SetItems(listItems)
-		m.list.Title = fmt.Sprintf("Found %d repos", len(listItems))
+		cmds = append(cmds, m.list.SetItems(items))
+		m.list.Title = fmt.Sprintf("Found %d repos", len(items))
 		m.loading = false
 
 	case spinner.TickMsg:
-		m.spinner, cmd = m.spinner.Update(msg)
+		var sCmd tea.Cmd
+		m.spinner, sCmd = m.spinner.Update(msg)
+		cmds = append(cmds, sCmd)
 	}
-	var listCmd tea.Cmd
-	m.list, listCmd = m.list.Update(msg)
-	return m, tea.Batch(cmd, listCmd)
+
+	var lCmd tea.Cmd
+	m.list, lCmd = m.list.Update(msg)
+	cmds = append(cmds, lCmd)
+
+	return m, tea.Batch(cmds...)
+}
+
+func (m Model) View() string {
+	if m.loading {
+		return fmt.Sprintf("%s Fetching repos...", m.spinner.View())
+	}
+	return "\n" + m.list.View()
 }
 
 func InitModel() Model {
 	s := spinner.New()
 	s.Spinner = spinner.Points
+	s.Style = lipgloss.NewStyle().Foreground(lipgloss.Color("#c6a0f6"))
 
+	keys := newListKeyMap()
 	l := list.New([]list.Item{}, list.NewDefaultDelegate(), 0, 0)
-	l.SetShowStatusBar(false)
+	l.AdditionalFullHelpKeys = func() []key.Binding {
+		return []key.Binding{keys.selectAll, keys.selectNone, keys.toggle, keys.migrate}
+	}
+	l.AdditionalShortHelpKeys = func() []key.Binding {
+		return []key.Binding{keys.selectAll, keys.toggle, keys.migrate}
+	}
+
 	return Model{
 		loading: true,
 		spinner: s,
 		list:    l,
+		keys:    keys,
 	}
 }
