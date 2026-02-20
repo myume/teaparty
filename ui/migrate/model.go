@@ -10,6 +10,7 @@ import (
 	"codeberg.org/yum/teaparty/ui/credentials"
 	"codeberg.org/yum/teaparty/ui/github"
 	"github.com/charmbracelet/bubbles/progress"
+	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
@@ -44,6 +45,7 @@ type Model struct {
 	repos    []github.Repository
 	index    int
 	success  int
+	loading  spinner.Model
 }
 
 func (m *Model) SetRepos(repos []github.Repository) {
@@ -56,7 +58,6 @@ func (m *Model) SetCreds(creds *credentials.Credentials) {
 
 func (m Model) Migrate() tea.Msg {
 	currRepo := m.repos[m.index]
-
 	options := migrateOptions{
 		AuthToken: m.creds.GithubToken,
 		Mirror:    true,
@@ -99,15 +100,25 @@ func (m Model) Migrate() tea.Msg {
 }
 
 func (m Model) Init() tea.Cmd {
-	return m.Migrate
+	return tea.Batch(m.Migrate, m.loading.Tick)
 }
 
 func (m Model) View() string {
-	return m.progress.View()
+	if m.index >= len(m.repos) {
+		return "Done!"
+	}
+
+	currRepo := m.repos[m.index]
+	return fmt.Sprintf("%s Migrating %s %s %d/%d",
+		m.loading.View(),
+		currRepo.Name,
+		m.progress.View(),
+		m.index,
+		len(m.repos),
+	)
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.progress.Width = msg.Width - 10
@@ -150,12 +161,24 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		return m, cmd
+	case spinner.TickMsg:
+		var cmd tea.Cmd
+		m.loading, cmd = m.loading.Update(msg)
+		return m, cmd
 	}
 	return m, nil
 }
 
 func InitModel() Model {
+	s := spinner.New()
+	s.Style = lipgloss.NewStyle().Foreground(lipgloss.Color("#c6a0f6"))
+
 	return Model{
-		progress: progress.New(progress.WithDefaultGradient(), progress.WithoutPercentage()),
+		progress: progress.New(
+			progress.WithoutPercentage(),
+			progress.WithWidth(40),
+			progress.WithGradient("#8aadf4", "#c6a0f6"),
+		),
+		loading: s,
 	}
 }
