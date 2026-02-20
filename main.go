@@ -32,13 +32,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		cd, cdCmd := m.creds.Update(msg)
 		gh, ghCmd := m.github.Update(msg)
-		mg, mgCmd := m.migrator.Update(msg)
 
 		m.creds = cd.(credentials.Model)
 		m.github = gh.(github.Model)
-		m.migrator = mg.(migrate.Model)
 
-		return m, tea.Batch(ghCmd, mgCmd, cdCmd)
+		return m, tea.Batch(ghCmd, cdCmd)
 	case ui.Phase:
 		m.phase = msg
 	}
