@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 
 	"codeberg.org/yum/teaparty/ui/credentials"
 	"codeberg.org/yum/teaparty/ui/github"
@@ -51,6 +52,7 @@ type Model struct {
 
 func (m *Model) SetRepos(repos []github.Repository) {
 	m.repos = repos
+	slices.Reverse(m.repos)
 }
 
 func (m *Model) SetCreds(creds *credentials.Credentials) {
