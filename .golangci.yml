@@ -1,0 +1,6 @@
+linters-settings:
+  errcheck:
+    exclude-functions:
+      - (*net/http.Client).Do
+      - (io.Closer).Close
+      - (*net/http.Response).Body.Close
